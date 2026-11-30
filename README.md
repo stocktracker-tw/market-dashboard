@@ -27,6 +27,11 @@ ARCHITECTURE.md）——**引擎輸出的頁面設計上就是最終版**，補�
 另有 `strategy_backtest.py`（run_daily 第 15 行會跑）：主動 vs 定額回測、
 分數有效性體檢、支柱 IC、指標成績單 → `backtest.html`。
 
+`rank_backtest.py`（手動跑，不在排程裡）：把 `stock.recommend()` 的排序規則
+（直接呼叫 `stock._rank_feats` ＋ config 的 `STOCK_TOP_*` 濾網）放回題材池過去
+幾年回測，對 0050 比 20 日超額；`--sens` 加跑濾網敏感度。改推薦參數前先跑它。
+只測價格面（籌碼/風口無歷史），限制寫在檔頭。
+
 ## 調參地圖（config.py）
 
 | 想改什麼 | 旋鈕 |

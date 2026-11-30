@@ -3,7 +3,7 @@ r"""推薦排序回測：stock.recommend() 的排序規則，放回過去會不�
 
 做法：股票池＝今天會通過題材篩選的 4 碼上市櫃股（stock._tags）。每 STEP 個交易日換一次，
 用「進場前一日收盤為止」的資料挑 TOPN 檔，當日收盤進場、持有 HOLD 日，與 0050 同期比。
-「現行」方案直接呼叫 stock._rank_feats 與 config 的濾網參數，測的就是線上那套程式碼。
+「現行」方案直接呼叫 stock._rank_feats / _rank_ok / RANK_FACTORS，測的就是線上那套程式碼。
 
 ⚠️ 誠實的限制（請連同結果一起看）：
   • 只用價格/量。法人買超、融資、風口熱度沒有歷史 → 不在回測內（線上照舊當硬篩選）。
@@ -15,6 +15,7 @@ r"""推薦排序回測：stock.recommend() 的排序規則，放回過去會不�
   py -X utf8 rank_backtest.py            # 現行 vs 舊版 vs 池等權，加因子 IC
   py -X utf8 rank_backtest.py --sens     # 加跑濾網參數敏感度
   py -X utf8 rank_backtest.py --refresh  # 重抓 Yahoo 歷史（預設快取 1 天）
+  py -X utf8 rank_backtest.py --hold 250 # 改持有天數（長線看 120/250）
 快取：data/cache_rank_universe.json（約 20MB，首次抓約 5 分鐘）。
 """
 from __future__ import annotations
@@ -123,13 +124,19 @@ def feats(p, c, v, t):
     f.update({
         "close": c[j], "advol": sum(vols) / max(len(vols), 1),
         "mom5": w[-1] / w[-6] - 1, "mom60": w[-1] / w[-61] - 1,
-        "m12_1": w[-21] / w[-251] - 1, "dd": w[-1] / max(w[-250:]) - 1,
+        "m12_1": w[-21] / w[-251] - 1,
     })
     return f
 
 
 # ---------------- 排序方案：回傳 key（越大越好）或 None（剔除） ----------------
+def live():
+    """線上 stock.recommend() 的排序：stock._rank_ok 濾網＋stock.RANK_FACTORS 截面排名。"""
+    return {"filter": stock._rank_ok, "factors": stock.RANK_FACTORS}
+
+
 def live_rule(lo=None, hi=None, vmax=None):
+    """2026-11-27~30 的前版：6-1 動能 ÷ 波動（--sens 的濾網敏感度也用它）。"""
     lo = getattr(cfg, "STOCK_TOP_MIN_MOM20", -0.20) if lo is None else lo
     hi = getattr(cfg, "STOCK_TOP_MAX_MOM20", 0.20) if hi is None else hi
     vmax = getattr(cfg, "STOCK_TOP_MAX_VOL", 0.80) if vmax is None else vmax
@@ -146,8 +153,23 @@ def old_rule(f):
     return f["mom20"] if f["mom20"] <= 0.5 else 0.0
 
 
+def _sane(f):
+    """共用濾網：近 20 日漲跌 ±20% 內、波動 ≤ 80%。"""
+    return -0.20 <= f["mom20"] <= 0.20 and f["vol"] <= 0.80
+
+
+def combo(factors, filt=_sane):
+    """多因子截面排名平均：factors=[(特徵, +1 越大越好 / -1 越小越好)]。
+    回傳 dict，由 run() 在每期池內排名後合成（不依賴單位尺度、不用調權重）。"""
+    return {"filter": filt, "factors": factors}
+
+
 def strategies(sens=False):
-    out = {"現行(config)": live_rule(), "舊版(20日動能)": old_rule}
+    out = {"現行(線上)": live(), "前版(6-1動能)": live_rule(), "舊版(20日動能)": old_rule,
+           "  近52週高＋低波動": combo([("dd", +1), ("vol", -1)]),
+           "  只看低波動": combo([("vol", -1)]),
+           "  純12-1動能": lambda f: f["m12_1"],
+           "  近52週高＋低波動＋12-1": combo([("dd", +1), ("vol", -1), ("m12_1", +1)])}
     if sens:
         for hi in (0.10, 0.20, 0.30, 9):
             for lo, vmax in ((-9, 9), (-0.20, 9), (-0.20, 0.80), (-0.10, 0.80)):
@@ -185,12 +207,12 @@ def summarize(rows, label):
         print("  %-28s 期數不足" % label)
         return
     ex = [r - b for _, r, b in rows]
-    beta = S.linear_regression([b for *_, b in rows], [r for _, r, _ in rows])[0]
+    beta, alpha = S.linear_regression([b for *_, b in rows], [r for _, r, _ in rows])
     h = len(ex) // 2
     down = [r - b for _, r, b in rows if b < 0]
-    print("  %-28s 期數%3d  超額 %+5.2f%%  勝0050 %3.0f%%  beta %.2f  t %+5.2f"
+    print("  %-28s 期數%3d  超額 %+5.2f%%  alpha %+5.2f%%  勝0050 %3.0f%%  beta %.2f  t %+5.2f"
           "  前半 %+5.2f%%  後半 %+5.2f%%  0050跌時 %+5.2f%%"
-          % (label, len(ex), S.mean(ex) * 100, 100 * sum(x > 0 for x in ex) / len(ex), beta,
+          % (label, len(ex), S.mean(ex) * 100, alpha * 100, 100 * sum(x > 0 for x in ex) / len(ex), beta,
              tstat(ex[::max(HOLD // STEP, 1)]), S.mean(ex[:h]) * 100, S.mean(ex[h:]) * 100,
              S.mean(down) * 100 if down else float("nan")))
 
@@ -229,8 +251,18 @@ def run(db, sens=False):
             continue
         res["題材池等權"].append((dates[t], S.mean(r for _, r in pool), b))
         for name, fn in strats.items():
-            sc = sorted(((k, r) for k, r in ((fn(f), r) for f, r in pool) if k is not None),
-                        key=lambda x: -x[0])
+            if isinstance(fn, dict):           # 多因子截面排名
+                sub = [(f, r) for f, r in pool if fn["filter"](f)]
+                if len(sub) < TOPN:
+                    continue
+                tot = [0.0] * len(sub)
+                for key, sign in fn["factors"]:
+                    for i, rk in enumerate(_rank([sign * f[key] for f, _ in sub])):
+                        tot[i] += rk
+                sc = sorted(zip(tot, (r for _, r in sub)), key=lambda x: -x[0])
+            else:
+                sc = sorted(((k, r) for k, r in ((fn(f), r) for f, r in pool) if k is not None),
+                            key=lambda x: -x[0])
             if len(sc) >= TOPN:
                 res[name].append((dates[t], S.mean(r for _, r in sc[:TOPN]), b))
         ys = [r - b for _, r in pool]
@@ -251,12 +283,16 @@ def run(db, sens=False):
         print("\n== " + title)
         for k, rows in res.items():
             summarize([x for x in rows if keep(x[0])], k)
-    print("\n== 因子 rank IC（對 20 日超額，全池；正＝越大越好）")
+    print("\n== 因子 rank IC（對 %d 日超額，全池；正＝越大越好）" % HOLD)
     for k, v in ic.items():
-        print("  %-6s IC %+.3f  IC>0 比率 %3.0f%%  t %+5.2f"
-              % (k, S.mean(v), 100 * sum(x > 0 for x in v) / len(v), tstat(v[::max(HOLD // STEP, 1)])))
+        h = len(v) // 2
+        print("  %-6s IC %+.3f  IC>0 比率 %3.0f%%  t %+5.2f   前半 IC %+.3f  後半 IC %+.3f"
+              % (k, S.mean(v), 100 * sum(x > 0 for x in v) / len(v), tstat(v[::max(HOLD // STEP, 1)]),
+                 S.mean(v[:h]), S.mean(v[h:])))
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if "--hold" in args:                     # 長線：例 --hold 250（持有一年）
+        HOLD = int(args[args.index("--hold") + 1])
     run(load_universe(refresh="--refresh" in args), sens="--sens" in args)

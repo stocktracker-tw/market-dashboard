@@ -681,37 +681,62 @@ def _yahoo_2y(code):
     return out
 
 
+RANK_FACTORS = [("dd", +1)]   # 推薦排序因子：(特徵, +1 越大越好 / -1 越小越好)。長線版只看近 52 週高
+
+
 def _rank_feats(hist):
-    """風險調整中期動能所需特徵（只用到最新一根收盤為止）。
-    m6_1 = 6 個月前→1 個月前的報酬（跳過最近一個月，避開短期反轉）；
-    vol  = 近 60 日年化波動；mom20 = 近 20 日漲幅（過熱濾網用）。"""
+    """推薦排序特徵（只用到最新一根收盤為止；rank_backtest 也呼叫這支，確保回測＝線上）。
+    dd    = 距 252 日最高收盤的跌幅（0＝在高點；越接近 0 越好）
+    vol   = 近 60 日年化波動（越低越好）
+    mom20 = 近 20 日漲跌（過熱/崩跌濾網用）；m6_1 = 6 個月前→1 個月前報酬（只記錄）"""
     px = [v for v in (hist.get("adjclose") or hist.get("close") or []) if v is not None and v == v]
-    if len(px) < 125:
+    if len(px) < 252:
         return None
     rets = [px[i] / px[i - 1] - 1 for i in range(len(px) - 60, len(px)) if px[i - 1]]
     if len(rets) < 40:
         return None
     m = sum(rets) / len(rets)
     vol = (sum((r - m) ** 2 for r in rets) / len(rets)) ** 0.5 * (250 ** 0.5)
-    return {"mom20": px[-1] / px[-21] - 1, "m6_1": px[-21] / px[-121] - 1, "vol": vol}
+    return {"mom20": px[-1] / px[-21] - 1, "m6_1": px[-21] / px[-121] - 1, "vol": vol,
+            "dd": px[-1] / max(px[-252:]) - 1}
+
+
+def _rank_ok(f):
+    """排序前的濾網：近 20 日漲跌在 [MIN, MAX]、波動 ≤ MAX_VOL。"""
+    return (f is not None
+            and getattr(cfg, "STOCK_TOP_MIN_MOM20", -0.20) <= f["mom20"] <= getattr(cfg, "STOCK_TOP_MAX_MOM20", 0.20)
+            and f["vol"] <= getattr(cfg, "STOCK_TOP_MAX_VOL", 0.80))
+
+
+def _rank_scores(feats):
+    """多因子截面排名平均 → 0~1（1＝最好）。feats 為通過濾網的特徵 list。"""
+    n = len(feats)
+    if n == 0:
+        return []
+    tot = [0.0] * n
+    for key, sign in RANK_FACTORS:
+        order = sorted(range(n), key=lambda i: sign * feats[i][key])
+        for rk, i in enumerate(order):
+            tot[i] += rk
+    den = max(n - 1, 1) * len(RANK_FACTORS)
+    return [t / den for t in tot]
 
 
 def recommend(env, shared, universe, n=None):
-    """自動選股（風險調整中期動能版，2026-11 改）。
+    """自動選股（長線版：近 52 週高點，2026-11-30 改）。
 
-    排序＝ 6-1 動能 ÷ 波動（max(vol, 15%)）。濾網：近 20 日漲跌須在
-    [STOCK_TOP_MIN_MOM20, STOCK_TOP_MAX_MOM20]、60 日年化波動 ≤ STOCK_TOP_MAX_VOL。
-    依據：實盤 2026/6~11 舊版「20 日動能為主」20 日超額 −4.0%、勝 0050 僅 31%、beta 1.44。
-    題材池 604 檔、2024/12~2026/10 價格回測（每 5 日換、持有 20 日、8 檔）：
-      舊版 全期 +1.90%／6 月後 −4.80%／0050 跌時 −2.66%（6 月後 −11.6%）
-      本版 全期 +1.24%／6 月後 −0.25%／0050 跌時 −0.91%（6 月後 −4.2%）
-    報酬差在雜訊內（t≈1.5），改的是風險：大盤跌時不再加倍跌。不是聖杯。
+    排序＝ 題材池內「距 52 週高點跌幅」越小越前面（RANK_FACTORS）；
+    濾網：近 20 日漲跌在 [STOCK_TOP_MIN_MOM20, STOCK_TOP_MAX_MOM20]、60 日波動 ≤ STOCK_TOP_MAX_VOL。
+    依據（rank_backtest.py --hold N，題材池 604 檔、2022/12~2026/11、每 5 日換、取 8 檔）：
+      • dd 是唯一穩定的因子，且持有越久越強：IC 20 日 +0.047（t 2.1）→ 60 日 +0.082
+        → 120 日 +0.104（t 4.2、82% 期數為正、前後半段皆正）
+      • 本版對 0050 超額：20 日 +0.15%／60 日 +2.12%／120 日 +3.97%（beta ≈1.1）
+      • 加入低波動雖能把 beta 壓到 0.5，但長線報酬大幅落後（120 日 −10%、250 日 −29%），故不用
+      • 持有一年（250 日）沒有任何題材池策略贏 0050（池等權 −15.5%）——長線核心仍是 0050
+    |t| 多 <2、期間僅約 4 年單一多頭，不是聖杯。
     保留的硬篩選（無歷史可回測，照舊）：股價、融資餘額、法人近 5 日買超、有題材。
-    綜合分 / 風口題材只做顯示，不再進排序（實盤相關係數 ≈0）。"""
+    綜合分 / 風口題材只做顯示，不進排序。"""
     n = n or getattr(cfg, "STOCK_TOP_N", 8)
-    max_m20 = getattr(cfg, "STOCK_TOP_MAX_MOM20", 0.20)
-    min_m20 = getattr(cfg, "STOCK_TOP_MIN_MOM20", -0.20)
-    max_vol = getattr(cfg, "STOCK_TOP_MAX_VOL", 0.80)
     stocks = (shared.get("valuation") or {}).get("stocks", {})
     margin = shared.get("margin") or {}
     industry = shared.get("industry") or {}
@@ -740,28 +765,24 @@ def recommend(env, shared, universe, n=None):
     if not codes and require_theme:        # 題材篩完沒東西就放寬，避免空清單
         codes = pool(False)
 
-    cand = []
+    ok = []
     for code in codes:
         hist, _ = _yahoo_2y(code)
         f = _rank_feats(hist) if hist else None
-        if (not f or f["mom20"] > max_m20 or f["mom20"] < min_m20
-                or f["vol"] > max_vol):
-            continue
-        rk = f["m6_1"] / max(f["vol"], 0.15)
-        cand.append((rk, code, f))
-    cand.sort(key=lambda c: -c[0])
+        if _rank_ok(f):
+            ok.append((code, f))
+    scores = _rank_scores([f for _, f in ok])
+    cand = sorted(zip(scores, ok), key=lambda x: -x[0])
 
     picks = []
-    for rk, code, f in cand:
+    for rk, (code, f) in cand:
         if len(picks) >= n:
             break
         r = compute(code, env=env, shared=shared)
         if not r:
             continue
         r["hot_theme"] = next((t for t in tmap.get(code, []) if t in hot_names), None)
-        r["mom20"] = f["mom20"]
-        r["m6_1"] = f["m6_1"]
-        r["vol"] = f["vol"]
+        r.update({k: f[k] for k in ("mom20", "m6_1", "vol", "dd")})
         r["_rk"] = rk
         picks.append(r)
     return picks

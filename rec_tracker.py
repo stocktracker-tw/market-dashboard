@@ -27,7 +27,7 @@ HORIZONS = [10, 20, 60]   # 追蹤 N 個交易日後的報酬（約 2 週、1 �
 FIELDNAMES = ["date", "code", "name", "score", "close", "themes",
               "ret10", "ret20", "ret60",
               "bench10", "bench20", "bench60",
-              "mom20", "m6_1", "vol", "rk"]   # 入榜原因（2026-11 起記錄，供日後診斷）
+              "mom20", "m6_1", "vol", "rk", "dd"]   # 入榜原因（2026-11 起記錄，供日後診斷）
 
 
 # ─────────────── ① 存今日推薦 ───────────────
@@ -73,7 +73,8 @@ def save_today(recs: List[Dict]) -> int:
                         "ret10": "", "ret20": "", "ret60": "",
                         "bench10": "", "bench20": "", "bench60": "",
                         "mom20": _fmt(r.get("mom20")), "m6_1": _fmt(r.get("m6_1")),
-                        "vol": _fmt(r.get("vol")), "rk": _fmt(r.get("_rk"))})
+                        "vol": _fmt(r.get("vol")), "rk": _fmt(r.get("_rk")),
+                        "dd": _fmt(r.get("dd"))})
     return len(new_rows)
 
 

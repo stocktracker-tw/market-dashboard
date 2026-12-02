@@ -1,14 +1,14 @@
 {
   "_source": "TAIFEX OpenAPI",
   "pcr": {
-    "date": "20261130",
-    "pcr_oi": 0.6,
-    "pcr_vol": 0.98
+    "date": "20261201",
+    "pcr_oi": 0.72,
+    "pcr_vol": 1.16
   },
-  "updated": "2026-12-01 19:57",
+  "updated": "2026-12-02 13:18",
   "inst": {
-    "date": "20261130",
-    "inst_net_oi": -7770,
-    "foreign_net_oi": -109983
+    "date": "20261201",
+    "inst_net_oi": -8162,
+    "foreign_net_oi": -110584
   }
 }

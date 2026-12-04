@@ -5,10 +5,10 @@
     "pcr_oi": 0.57,
     "pcr_vol": 0.97
   },
-  "updated": "2026-12-03 17:43",
+  "updated": "2026-12-04 19:35",
   "inst": {
-    "date": "20261202",
-    "inst_net_oi": -7767,
-    "foreign_net_oi": -108075
+    "date": "20261203",
+    "inst_net_oi": -5132,
+    "foreign_net_oi": -106688
   }
 }

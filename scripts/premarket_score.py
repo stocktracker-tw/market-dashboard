@@ -100,8 +100,26 @@ PHRASES = {
 }
 
 
-def band_phrase(score):
+# 低分區依引擎判斷的原因換說法（引擎 config.LOW_BAND_VARIANTS；名稱由 tests/test_bands.py 比對）
+# key＝(基本區名, 原因)；原因由 index.html 內嵌的 "band_reason" 提供（panic/hot/weak）。
+VARIANTS = {
+    ("偏熱謹慎區", "panic"): ("恐慌觀望區", "接刀不急在今天"),
+    ("過熱危險區", "panic"): ("恐慌亂流區", "先站開、別加碼"),
+    ("偏熱謹慎區", "weak"): ("偏弱謹慎區", "照原本節奏就好"),
+    ("過熱危險區", "weak"): ("轉弱警戒區", "沒人想買時不用搶第一"),
+}
+
+
+def read_band_reason(html):
+    """從 index.html 取引擎判斷的低分原因（panic/hot/weak）；舊頁沒有就回 None。"""
+    m = re.search(r'"band_reason":\s*"(\w+)"', html)
+    return m.group(1) if m else None
+
+
+def band_phrase(score, reason=None):
     name = bands.band(score)["name"]
+    if (name, reason) in VARIANTS:
+        return "%s，%s" % VARIANTS[(name, reason)]
     return f"{name}，{PHRASES[name]}" if name in PHRASES else name
 
 
@@ -141,8 +159,8 @@ def compute(composite, changes, taifex_adj=0.0):
     return score, round(delta, 1), basis
 
 
-def badge_html(score, basis):
-    phrase = band_phrase(score)
+def badge_html(score, basis, reason=None):
+    phrase = band_phrase(score, reason)
     return (
         '<div id="premarket" style="margin:8px 0 2px;padding:7px 11px;'
         'border-radius:10px;background:rgba(47,124,196,.08);'
@@ -186,9 +204,10 @@ def main():
         score, delta, basis = compute(comp, changes, tx_adj)
         if tx_note:
             basis += "・" + tx_note
-        out = inject(html, badge_html(score, basis))
+        reason = read_band_reason(html)
+        out = inject(html, badge_html(score, basis, reason))
         assert out.count('id="premarket"') == 1, "注入應只有一個徽章"
-        out2 = inject(out, badge_html(score, basis))   # 冪等
+        out2 = inject(out, badge_html(score, basis, reason))   # 冪等
         assert out2.count('id="premarket"') == 1, "重跑不應重複注入"
         print(f"[self-test] composite={comp} → 盤前 {score}（delta {delta}）｜{basis}")
         print("[self-test] 注入冪等 OK")
@@ -211,12 +230,13 @@ def main():
         basis += "・" + tx_note
     print(f"昨收 composite={composite} → 盤前預估 {score}"
           f"（美股 delta {delta:+}, 台指籌碼 {tx_adj:+}）｜{basis}")
+    reason = read_band_reason(html)
     if dry:
-        print(badge_html(score, basis))
+        print(badge_html(score, basis, reason))
         print("\n[dry-run] 沒有改檔。")
         return
     with open(INDEX, "w", encoding="utf-8") as f:
-        f.write(inject(html, badge_html(score, basis)))
+        f.write(inject(html, badge_html(score, basis, reason)))
     print("已寫入 index.html ✓")
 
 

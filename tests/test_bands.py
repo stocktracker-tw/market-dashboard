@@ -17,7 +17,7 @@ def _engine_config():
     for node in ast.parse(r.stdout).body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
-            if name in ("ACTION_BANDS", "LIGHT_GREEN_MIN", "LIGHT_RED_MAX"):
+            if name in ("ACTION_BANDS", "LIGHT_GREEN_MIN", "LIGHT_RED_MAX", "LOW_BAND_VARIANTS"):
                 vals[name] = ast.literal_eval(node.value)
     return vals
 
@@ -59,3 +59,22 @@ def test_premarket_phrases_cover_every_band():
     for b in bands.BANDS:
         assert pm.band_phrase(b["min"]).startswith(b["name"])
         assert b["name"] in pm.PHRASES
+
+
+def test_premarket_low_band_variants_match_engine():
+    cfg = _engine_config()
+    if cfg is None or "LOW_BAND_VARIANTS" not in cfg:
+        import pytest
+        pytest.skip("engine-src 沒有 LOW_BAND_VARIANTS")
+    engine = {k: v[0] for k, v in cfg["LOW_BAND_VARIANTS"].items()}
+    ours = {k: v[0] for k, v in pm.VARIANTS.items()}
+    assert ours == engine
+
+
+def test_premarket_phrase_uses_reason():
+    assert pm.band_phrase(10, "panic").startswith("恐慌亂流區")
+    assert pm.band_phrase(40, "weak").startswith("偏弱謹慎區")
+    assert pm.band_phrase(10, "hot").startswith("過熱危險區")
+    assert pm.band_phrase(10).startswith("過熱危險區")
+    assert pm.read_band_reason('{"band_reason": "panic"}') == "panic"
+    assert pm.read_band_reason("<html></html>") is None

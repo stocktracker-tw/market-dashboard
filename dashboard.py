@@ -340,7 +340,7 @@ def render(result: Dict, indicators: List[Dict], score_history: List, meta: Dict
                      '<span style="white-space:nowrap;font-size:11.5px">'
                      '<span style="display:inline-block;width:9px;height:9px;border-radius:2px;'
                      'background:%s;margin-right:3px"></span>%s</span>' % (c, t)
-                     for c, t in [("var(--red)", "0–35 保守"), ("#f6862a", "35–45 謹慎"),
+                     for c, t in [("var(--red)", "0–35 宜保守"), ("#f6862a", "35–45 謹慎"),
                                   ("var(--amber)", "45–58 中性"), ("#7cc24a", "58–70 機會"),
                                   ("var(--green)", "70–100 遍地黃金")])
                  + '</div>')

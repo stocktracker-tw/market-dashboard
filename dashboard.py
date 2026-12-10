@@ -303,7 +303,7 @@ def render(result: Dict, indicators: List[Dict], score_history: List, meta: Dict
     parts.append('<div class="wrap">')
 
     parts.append('<h1>市場進場儀表板 <span style="font-size:14px;color:var(--muted)">台股・美股</span></h1>')
-    parts.append('<div class="sub">資料時間：%s　｜　進場溫度計：分數高＝恐慌便宜的日子（機會）、分數低＝擁擠過熱的日子（危險），單位＝歷史百分位</div>'
+    parts.append('<div class="sub">資料時間：%s　｜　進場溫度計：分數高＝數據站在買方（機會）、分數低＝該保守（過熱、恐慌或轉弱，見徽章下的原因），單位＝歷史百分位</div>'
                  % _esc(meta.get("generated_at", "")))
 
     failed = meta.get("sources_failed") or []
@@ -313,12 +313,18 @@ def render(result: Dict, indicators: List[Dict], score_history: List, meta: Dict
 
     # Hero
     band_color = {"遍地黃金區": "green", "機會偏多區": "green", "中性區": "amber",
-                  "偏熱謹慎區": "red", "過熱危險區": "red"}.get(result["band"], "amber")
+                  "偏熱謹慎區": "red", "過熱危險區": "red",
+                  "恐慌觀望區": "red", "恐慌亂流區": "red",
+                  "偏弱謹慎區": "red", "轉弱警戒區": "red"}.get(result["band"], "amber")
     parts.append('<div class="hero"><div id="gauge"></div><div class="verdict">')
     parts.append('<span class="badge" style="background:var(--%s);color:#ffffff">%s</span>'
                  % (band_color, _esc(result["band"])))
     parts.append('<h2>進場分數 %.1f</h2>' % result["composite"])
     parts.append('<p>%s</p>' % _esc(result["action"]))
+    if result.get("band_orig") or result.get("band_reason") == "hot":
+        _rlab = {"panic": "恐慌", "hot": "過熱", "weak": "轉弱"}.get(result.get("band_reason"), "")
+        parts.append('<p style="font-size:12px;opacity:.7;margin-top:-4px">低分原因判斷：%s（%s）</p>'
+                     % (_esc(_rlab), _esc(result.get("band_reason_why", ""))))
     # 變動歸因：今天分數為什麼變（支柱貢獻前 3 名；raw 尺度）
     attr = result.get("attribution")
     if attr and attr.get("parts"):
@@ -334,7 +340,7 @@ def render(result: Dict, indicators: List[Dict], score_history: List, meta: Dict
                      '<span style="white-space:nowrap;font-size:11.5px">'
                      '<span style="display:inline-block;width:9px;height:9px;border-radius:2px;'
                      'background:%s;margin-right:3px"></span>%s</span>' % (c, t)
-                     for c, t in [("var(--red)", "0–35 過熱"), ("#f6862a", "35–45 偏熱"),
+                     for c, t in [("var(--red)", "0–35 保守"), ("#f6862a", "35–45 謹慎"),
                                   ("var(--amber)", "45–58 中性"), ("#7cc24a", "58–70 機會"),
                                   ("var(--green)", "70–100 遍地黃金")])
                  + '</div>')

@@ -82,6 +82,39 @@ def _interpret(score: float):
     return (last[1], last[2], last[3])
 
 
+# ---------------- 低分區原因（過熱 / 恐慌 / 轉弱） ----------------
+def low_band_reason(yh):
+    """看大盤狀態判斷低分的原因。回傳 ("panic"|"hot"|"weak", 說明字串)；資料不足回 (None, "")。"""
+    import analytics as A
+    tw = A.clean(((yh or {}).get("twii") or {}).get("close") or [])
+    vx = A.clean(((yh or {}).get("vix") or {}).get("close") or [])
+    if len(tw) < 60:
+        return None, ""
+    dd = tw[-1] / max(tw[-252:]) - 1
+    r20 = tw[-1] / tw[-21] - 1
+    vix = vx[-1] if vx else None
+    why = "加權距一年高點 %+.1f%%、近 20 日 %+.1f%%%s" % (
+        dd * 100, r20 * 100, ("、VIX %.1f" % vix) if vix is not None else "")
+    if ((vix is not None and vix >= getattr(_cfg, "LOW_BAND_PANIC_VIX", 25))
+            or dd <= getattr(_cfg, "LOW_BAND_PANIC_DD", -0.12)
+            or r20 <= getattr(_cfg, "LOW_BAND_PANIC_R20", -0.08)):
+        return "panic", why
+    if dd >= getattr(_cfg, "LOW_BAND_HOT_DD", -0.03) and (vix is None or vix < getattr(_cfg, "LOW_BAND_HOT_VIX", 20)):
+        return "hot", why
+    return "weak", why
+
+
+def relabel_low_band(result, yh):
+    """低分區依原因換名稱與說明（定額倍數不變）。就地更新 result，回傳原因代碼。"""
+    reason, why = low_band_reason(yh)
+    result["band_reason"], result["band_reason_why"] = reason, why
+    alt = getattr(_cfg, "LOW_BAND_VARIANTS", {}).get((result.get("band"), reason))
+    if alt:
+        result["band_orig"] = result["band"]
+        result["band"], result["action"] = alt
+    return reason
+
+
 # ---------------- 歷史百分位校準 ----------------
 # 問題：各指標被窄區間 clamp、缺資料補 50、再取加權平均——三層壓縮讓 raw 分數
 # 長期擠在 45-60，積極/保守 band 幾乎永遠不觸發。

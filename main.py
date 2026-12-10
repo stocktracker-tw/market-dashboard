@@ -292,6 +292,14 @@ def run(open_browser=False):
                        "band": b, "action": a, "dca_multiplier": m})
         log("消息面微調 %+.1f → 綜合分數 %.1f（%s）" % (ndelta, adj, b))
 
+    # 低分區依原因換說法（過熱 / 恐慌 / 轉弱）；定額倍數不變
+    try:
+        _why = scoring.relabel_low_band(result, yh)
+        if result.get("band_orig"):
+            log("低分原因：%s → 顯示「%s」（%s）" % (_why, result["band"], result.get("band_reason_why", "")))
+    except Exception as e:
+        log("低分原因判斷略過：%s" % str(e)[:120])
+
     # 景氣循環（投資時鐘）
     cyc = cycle_mod.assess(ndc, cpi)
 

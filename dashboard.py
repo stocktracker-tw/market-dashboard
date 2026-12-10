@@ -588,6 +588,8 @@ def render(result: Dict, indicators: List[Dict], score_history: List, meta: Dict
     # Inject data
     dash = {
         "composite": result["composite"],
+        "band": result["band"],
+        "band_reason": result.get("band_reason"),   # panic/hot/weak；網站盤前分數用來選區名
         "score_history": score_history,
         "indicators": [{"key": i["key"], "series": i["series"], "light": i["light"]} for i in indicators],
     }

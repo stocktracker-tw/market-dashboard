@@ -432,6 +432,7 @@ def run(open_browser=False):
     try:
         with open(cfg.RAW_CACHE, "w", encoding="utf-8") as f:
             json.dump({"composite": result["composite"], "band": result["band"],
+                       "band_reason": result.get("band_reason"),
                        "pillars": result["pillars"],
                        "indicators": [{"name": i["name"], "score": i["score"],
                                        "value": i["value_display"]} for i in indicators]},
